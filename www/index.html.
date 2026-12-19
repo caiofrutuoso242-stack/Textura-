@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Qualidade de Textura</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f4f4f6;--card:#fff;--text:#18181b;--muted:#6b6b76;--accent:#e4572e;--line:#dcdce2;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121214;--card:#1d1d21;--text:#f2f2f5;--muted:#9a9aa6;--accent:#ff7a4d;--line:#33333a}}
+:root[data-theme="dark"]{--bg:#121214;--card:#1d1d21;--text:#f2f2f5;--muted:#9a9aa6;--accent:#ff7a4d;--line:#33333a}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:flex;justify-content:center}
+main{width:100%;max-width:460px;padding:20px 16px 32px}
+h1{font-size:22px;margin:0 0 4px}
+p.sub{margin:0 0 16px;color:var(--muted);font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}
+canvas{width:100%;aspect-ratio:1;border-radius:10px;display:block;image-rendering:pixelated;background:#000}
+.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:16px 0}
+.seg button{padding:12px 0;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:14px;font-weight:600}
+.seg button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.stat{background:var(--bg);border-radius:10px;padding:10px}
+.stat b{display:block;font-size:18px}
+.stat span{font-size:12px;color:var(--muted)}
+.bar{height:8px;border-radius:4px;background:var(--line);margin-top:14px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);width:0;transition:width .3s}
+.add{display:flex;gap:8px;margin-bottom:12px}
+.add input{flex:1;min-width:0;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:15px}
+.add button{padding:0 16px;border-radius:10px;border:0;background:var(--accent);color:#fff;font-weight:600;font-size:14px}
+.games{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.g{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:2px 6px 2px 2px}
+.g.on{border-color:var(--accent)}
+.gb{flex:1;text-align:left;background:none;border:0;color:var(--text);font-size:15px;font-weight:600;padding:12px}
+.g small{color:var(--muted);font-size:12px}
+.gx{background:none;border:0;color:var(--muted);font-size:20px;padding:6px 10px}
+.hint{color:var(--muted);font-size:13px;margin:0 0 12px}
+.th{width:44px;height:44px;border-radius:8px;margin-left:4px;flex:none;image-rendering:pixelated}
+.cap{font-size:14px;font-weight:600;margin-bottom:8px}
+.seg button:disabled{opacity:.4}
+</style>
+</head>
+<body>
+<main>
+<h1>Qualidade de Textura</h1>
+<p class="sub">Adicione seus jogos e escolha a textura de cada um.</p>
+<div class="add"><input id="gn" placeholder="Nome do jogo" maxlength="30"><button id="ga">Adicionar</button></div>
+<div class="games" id="games"></div>
+<div class="card"><div class="cap" id="cap">Prévia</div><canvas id="c" width="480" height="480"></canvas>
+<div class="bar"><i id="bar"></i></div>
+<div class="stats">
+<div class="stat"><b id="res">–</b><span>Resolução</span></div>
+<div class="stat"><b id="vram">–</b><span>Memória de vídeo (aprox.)</span></div>
+</div></div>
+<div class="seg" id="seg"></div>
+</main>
+<script>
+const levels=[{n:"Baixa",s:32},{n:"Média",s:128},{n:"Alta",s:512},{n:"Ultra",s:2048}];
+const c=document.getElementById("c"),ctx=c.getContext("2d");
+let cur=1;
+function makeTex(s){
+  const t=document.createElement("canvas");t.width=t.height=s;const g=t.getContext("2d");
+  g.fillStyle="#6b2f1f";g.fillRect(0,0,s,s);
+  const rows=8,rh=s/rows,cols=4,cw=s/cols,m=Math.max(1,s/200);
+  let seed=7;const r=()=>(seed=(seed*16807)%2147483647)/2147483647;
+  for(let y=0;y<rows;y++)for(let x=-1;x<cols;x++){
+    const ox=(y%2)*cw/2,px=x*cw+ox;
+    const l=40+r()*12;g.fillStyle=`hsl(14 55% ${l}%)`;
+    g.fillRect(px+m,y*rh+m,cw-2*m,rh-2*m);
+  }
+  const specks=Math.min(30000,s*s/40);
+  for(let i=0;i<specks;i++){
+    g.fillStyle=r()>.5?"rgba(0,0,0,.18)":"rgba(255,255,255,.12)";
+    const k=Math.max(1,s/500);g.fillRect(r()*s,r()*s,k,k);
+  }
+  return t;
+}
+const cache={};function tex(s){return cache[s]||(cache[s]=makeTex(s))}
+function apply(i){
+  cur=i;const {s}=levels[i];const t=tex(s);
+  ctx.imageSmoothingEnabled=s>=512;ctx.imageSmoothingQuality="high";
+  const h=c.width/2;
+  for(let y=0;y<2;y++)for(let x=0;x<2;x++)ctx.drawImage(t,x*h,y*h,h,h);
+  document.getElementById("res").textContent=s+" × "+s;
+  const mb=s*s*4*1.33/1048576;
+  document.getElementById("vram").textContent=mb<1?(mb*1024).toFixed(0)+" KB":mb.toFixed(mb<10?1:0)+" MB";
+  document.getElementById("bar").style.width=((i+1)/levels.length*100)+"%";
+  [...document.querySelectorAll("#seg button")].forEach((b,j)=>b.setAttribute("aria-pressed",j===i));
+}
+const seg=document.getElementById("seg");
+levels.forEach((l,i)=>{const b=document.createElement("button");b.textContent=l.n;b.onclick=()=>{if(sel===null)return;apply(i);saveLevel(i)};seg.appendChild(b)});
+let games=[],sel=null;
+try{games=JSON.parse(localStorage.getItem("games")||"[]")}catch(e){}
+function persist(){try{localStorage.setItem("games",JSON.stringify(games))}catch(e){}}
+function saveLevel(i){if(sel!==null&&games[sel]){games[sel].lvl=i;persist();render()}}
+function render(){
+  const box=document.getElementById("games");box.innerHTML="";
+  const g0=games[sel];document.getElementById("cap").textContent=g0?g0.name+" · textura "+levels[g0.lvl].n:"Adicione um jogo para aplicar textura";
+  document.querySelectorAll("#seg button").forEach(b=>{b.disabled=sel===null;if(sel===null)b.setAttribute("aria-pressed","false")});
+  if(sel===null){ctx.fillStyle="#222";ctx.fillRect(0,0,c.width,c.height);document.getElementById("res").textContent="–";document.getElementById("vram").textContent="–";document.getElementById("bar").style.width="0"}
+  if(!games.length){const p=document.createElement("p");p.className="hint";p.textContent="Nenhum jogo ainda. Adicione o primeiro acima.";box.appendChild(p)}
+  games.forEach((g,i)=>{
+    const d=document.createElement("div");d.className="g"+(i===sel?" on":"");
+    const b=document.createElement("button");b.className="gb";b.textContent=g.name;b.onclick=()=>{sel=i;apply(g.lvl);render()};
+    const t=document.createElement("small");t.textContent=levels[g.lvl].n;
+    const x=document.createElement("button");x.className="gx";x.textContent="×";x.setAttribute("aria-label","Remover");
+    x.onclick=()=>{games.splice(i,1);sel=null;persist();render()};
+    const th=document.createElement("canvas");th.className="th";th.width=th.height=88;
+    const tc=th.getContext("2d");tc.imageSmoothingEnabled=levels[g.lvl].s>=512;tc.drawImage(tex(levels[g.lvl].s),0,0,88,88);
+    d.append(th,b,t,x);box.appendChild(d);
+  });
+}
+document.getElementById("ga").onclick=()=>{
+  const inp=document.getElementById("gn"),n=inp.value.trim();if(!n)return;
+  games.push({name:n,lvl:1});sel=games.length-1;apply(1);inp.value="";persist();render();
+};
+games=games.filter(g=>g&&typeof g.name==="string"&&levels[g.lvl]);
+if(games.length){sel=0;apply(games[0].lvl)}
+render();
+</script>
+</body>
+</html>
