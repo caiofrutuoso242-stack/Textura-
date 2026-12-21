@@ -53,10 +53,13 @@ canvas{width:100%;aspect-ratio:1;border-radius:10px;display:block;image-renderin
 <div class="seg" id="seg"></div>
 <label>Trava de FPS</label>
 <div class="seg" id="fseg"></div>
+<label>Shader</label>
+<div class="seg" id="sseg"></div>
 </main>
 <script>
 const levels=[{n:"Baixa",s:32},{n:"Média",s:128},{n:"Alta",s:512},{n:"Ultra",s:2048}];
 const FP=[30,60,90,120];
+const SH=[{n:"Nenhum",f:"none"},{n:"Vívido",f:"saturate(1.6) contrast(1.1)"},{n:"Cinema",f:"contrast(1.25) brightness(.8) saturate(.8)"},{n:"Retrô",f:"sepia(.8) contrast(1.1) hue-rotate(-10deg)"}];
 const c=document.getElementById("c"),ctx=c.getContext("2d");
 let hz=60,games=[],sel=null,off=0,last=0,frames=0,tm=0;
 const $=id=>document.getElementById(id);
@@ -99,7 +102,9 @@ function render(){
   games.forEach((g,i)=>{const o=document.createElement("option");o.value=i;o.textContent=g.name;gs.appendChild(o)});
   if(sel!==null)gs.value=sel;
   const g=games[sel];
-  $("cap").textContent=g?g.name+" · textura "+levels[g.lvl].n+" · "+Math.min(g.fps,maxFps())+" FPS":"Adicione um jogo para aplicar textura";
+  $("cap").textContent=g?g.name+" · textura "+levels[g.lvl].n+" · "+Math.min(g.fps,maxFps())+" FPS"+(g.sh?" · "+SH[g.sh].n:""):"Adicione um jogo para aplicar textura";
+  c.style.filter=g?SH[g.sh].f:"none";
+  document.querySelectorAll("#sseg button").forEach((b,j)=>{b.disabled=!g;b.setAttribute("aria-pressed",!!g&&g.sh===j)});
   document.querySelectorAll("#seg button").forEach((b,j)=>{b.disabled=!g;b.setAttribute("aria-pressed",!!g&&g.lvl===j)});
   document.querySelectorAll("#fseg button").forEach(b=>{const f=+b.dataset.f;b.style.display=f<=maxFps()?"":"none";b.disabled=!g;b.setAttribute("aria-pressed",!!g&&Math.min(g.fps,maxFps())===f)});
   $("gd").disabled=!g;
@@ -110,14 +115,16 @@ levels.forEach((l,i)=>{const b=document.createElement("button");b.textContent=l.
   b.onclick=()=>{if(sel===null)return;games[sel].lvl=i;persist();render()};$("seg").appendChild(b)});
 FP.forEach(f=>{const b=document.createElement("button");b.textContent=f;b.dataset.f=f;
   b.onclick=()=>{if(sel===null)return;games[sel].fps=f;persist();render()};$("fseg").appendChild(b)});
+SH.forEach((x,i)=>{const b=document.createElement("button");b.textContent=x.n;
+  b.onclick=()=>{if(sel===null)return;games[sel].sh=i;persist();render()};$("sseg").appendChild(b)});
 $("gs").onchange=e=>{if(games.length){sel=+e.target.value;render()}};
 $("gd").onclick=()=>{if(sel===null)return;games.splice(sel,1);sel=games.length?0:null;persist();render()};
 $("ga").onclick=()=>{
   const n=$("gn").value.trim();if(!n)return;
-  games.push({name:n,lvl:1,fps:Math.min(60,maxFps())});sel=games.length-1;$("gn").value="";persist();render();
+  games.push({name:n,lvl:1,fps:Math.min(60,maxFps()),sh:0});sel=games.length-1;$("gn").value="";persist();render();
 };
 try{games=JSON.parse(localStorage.getItem("games")||"[]")}catch(e){}
-games=games.filter(g=>g&&typeof g.name==="string"&&levels[g.lvl]).map(g=>({name:g.name,lvl:g.lvl,fps:FP.includes(g.fps)?g.fps:60}));
+games=games.filter(g=>g&&typeof g.name==="string"&&levels[g.lvl]).map(g=>({name:g.name,lvl:g.lvl,fps:FP.includes(g.fps)?g.fps:60,sh:SH[g.sh]?g.sh:0}));
 sel=games.length?0:null;
 render();
 (function(){
