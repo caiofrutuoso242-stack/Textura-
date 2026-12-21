@@ -19,7 +19,8 @@ jobs:
           gradle-version: 8.7
       - name: Criar projeto
         run: |
-          mkdir -p nativo/app/src/main/java/com/exemplo/texturaplus
+          mkdir -p nativo/app/src/main/assets nativo/app/src/main/java/com/exemplo/texturaplus
+          cp www/index.html nativo/app/src/main/assets/index.html
           cd nativo
           cat > settings.gradle.kts <<'EOF'
           pluginManagement {
@@ -53,8 +54,8 @@ jobs:
                   applicationId = "com.exemplo.texturaplus"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 1
-                  versionName = "1.0"
+                  versionCode = 2
+                  versionName = "2.0"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -96,95 +97,68 @@ jobs:
           import android.content.pm.ApplicationInfo
           import android.content.pm.PackageManager
           import android.os.Bundle
-          import android.widget.*
+          import android.webkit.JavascriptInterface
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+          import org.json.JSONArray
+          import org.json.JSONObject
           import rikka.shizuku.Shizuku
 
+          private val INJECT = """
+          (function(){
+          var L=JSON.parse(Android.games()),pk={},rs=100;
+          L.forEach(function(x){pk[x.n]=x.p;if(!games.some(function(g){return g.name===x.n}))games.push({name:x.n,lvl:1,fps:Math.min(60,maxFps()),sh:0})});
+          if(sel===null&&games.length)sel=0;
+          persist();render();
+          var st='width:100%;padding:14px;margin-top:12px;border-radius:10px;border:0;color:#fff;font-weight:600;font-size:15px;';
+          var d=document.createElement("div");
+          d.innerHTML='<label>Resolução do jogo (Shizuku)</label><div class="seg" id="rseg"></div>'
+            +'<button id="ap" style="'+st+'background:var(--accent)">Aplicar no jogo</button>'
+            +'<button id="rb" style="'+st+'background:#6b6b76">Restaurar padrão</button>'
+            +'<p class="sub" id="lg"></p>';
+          document.querySelector("main").appendChild(d);
+          [100,90,80,70].forEach(function(v){
+            var b=document.createElement("button");b.textContent=v+"%";b.setAttribute("aria-pressed",v===rs);
+            b.onclick=function(){rs=v;document.querySelectorAll("#rseg button").forEach(function(x){x.setAttribute("aria-pressed",x===b)})};
+            document.getElementById("rseg").appendChild(b);
+          });
+          function go(fn){
+            var g=games[sel],lg=document.getElementById("lg");
+            if(!g||!pk[g.name]){lg.textContent="Escolha um jogo instalado.";return}
+            lg.textContent="Aplicando...";
+            setTimeout(function(){lg.textContent=fn(pk[g.name],Math.min(g.fps,maxFps()))||"Comando enviado."},50);
+          }
+          document.getElementById("ap").onclick=function(){go(function(p,f){return Android.apply(p,f,rs)})};
+          document.getElementById("rb").onclick=function(){go(function(p,f){return Android.reset(p)})};
+          })();
+          """
+
           class MainActivity : Activity() {
-              private val labels = ArrayList<String>()
-              private val pkgs = ArrayList<String>()
-              private val fpsOpts = ArrayList<Int>()
-              private val scaleOpts = intArrayOf(100, 90, 80, 70)
-              private lateinit var appSp: Spinner
-              private lateinit var fpsSp: Spinner
-              private lateinit var scaleSp: Spinner
-              private lateinit var log: TextView
+              private lateinit var wv: WebView
 
               override fun onCreate(b: Bundle?) {
                   super.onCreate(b)
-                  loadApps()
-                  val hz = windowManager.defaultDisplay.refreshRate
-                  val max = if (hz >= 110) 120 else if (hz >= 80) 90 else 60
-                  for (f in intArrayOf(30, 60, 90, 120)) if (f <= max) fpsOpts.add(f)
-
-                  val root = LinearLayout(this)
-                  root.orientation = LinearLayout.VERTICAL
-                  root.setPadding(40, 80, 40, 40)
-                  fun tv(t: String, size: Float): TextView {
-                      val x = TextView(this)
-                      x.text = t
-                      x.textSize = size
-                      x.setPadding(0, 24, 0, 8)
-                      return x
+                  wv = WebView(this)
+                  wv.fitsSystemWindows = true
+                  wv.settings.javaScriptEnabled = true
+                  wv.settings.domStorageEnabled = true
+                  wv.addJavascriptInterface(Bridge(), "Android")
+                  wv.webViewClient = object : WebViewClient() {
+                      override fun onPageFinished(v: WebView, u: String) {
+                          v.evaluateJavascript(INJECT, null)
+                      }
                   }
-                  root.addView(tv("Textura+ (Shizuku)", 24f))
-                  root.addView(tv("Tela do aparelho: até " + max + " FPS", 14f))
-
-                  root.addView(tv("Jogo", 14f))
-                  appSp = Spinner(this)
-                  appSp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
-                  root.addView(appSp)
-
-                  root.addView(tv("Trava de FPS (só limita, não aumenta)", 14f))
-                  fpsSp = Spinner(this)
-                  fpsSp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, fpsOpts.map { it.toString() + " FPS" })
-                  fpsSp.setSelection(if (fpsOpts.size > 1) 1 else 0)
-                  root.addView(fpsSp)
-
-                  root.addView(tv("Resolução do jogo", 14f))
-                  scaleSp = Spinner(this)
-                  scaleSp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, scaleOpts.map { it.toString() + "%" })
-                  root.addView(scaleSp)
-
-                  val apply = Button(this)
-                  apply.text = "Aplicar e reiniciar o jogo"
-                  apply.setOnClickListener { run(true) }
-                  root.addView(apply)
-                  val reset = Button(this)
-                  reset.text = "Restaurar padrão"
-                  reset.setOnClickListener { run(false) }
-                  root.addView(reset)
-
-                  log = tv("Precisa do Shizuku ligado. Textura e shader não dá para mudar de fora do jogo.", 13f)
-                  root.addView(log)
-                  val sv = ScrollView(this)
-                  sv.addView(root)
-                  setContentView(sv)
+                  setContentView(wv)
+                  wv.loadUrl("file:///android_asset/index.html")
               }
 
-              private fun loadApps() {
-                  val pm = packageManager
-                  val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                  val list = pm.queryIntentActivities(i, 0)
-                      .map { Pair(it.loadLabel(pm).toString(), it.activityInfo.packageName) }
-                      .filter { it.second != packageName }
-                      .distinctBy { it.second }
-                  val parts = list.partition {
-                      try { pm.getApplicationInfo(it.second, 0).category == ApplicationInfo.CATEGORY_GAME } catch (e: Exception) { false }
-                  }
-                  for (p in parts.first.sortedBy { it.first.lowercase() }) { labels.add("🎮 " + p.first); pkgs.add(p.second) }
-                  for (p in parts.second.sortedBy { it.first.lowercase() }) { labels.add(p.first); pkgs.add(p.second) }
-              }
-
-              private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
-
-              private fun ready(): Boolean {
-                  if (!Shizuku.pingBinder()) { toast("Abra o Shizuku e inicie o serviço."); return false }
+              private fun ready(): String? {
+                  if (!Shizuku.pingBinder()) return "Abra o Shizuku e inicie o serviço."
                   if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
                       Shizuku.requestPermission(1)
-                      toast("Permita no Shizuku e toque de novo.")
-                      return false
+                      return "Permita no Shizuku e toque de novo."
                   }
-                  return true
+                  return null
               }
 
               private fun sh(cmd: String): String {
@@ -196,26 +170,49 @@ jobs:
                   return out.trim()
               }
 
-              private fun run(apply: Boolean) {
-                  if (pkgs.isEmpty() || !ready()) return
-                  val pkg = pkgs[appSp.selectedItemPosition]
-                  val fps = fpsOpts[fpsSp.selectedItemPosition]
-                  val sc = scaleOpts[scaleSp.selectedItemPosition]
-                  val cmd = if (apply) {
-                      val f = String.format(java.util.Locale.US, "%.2f", sc / 100.0)
-                      val one = "fps=" + fps + ",downscaleFactor=" + f
-                      "device_config put game_overlay " + pkg + " mode=2," + one + ":mode=3," + one +
-                          "; cmd game mode performance " + pkg + "; am force-stop " + pkg
-                  } else {
-                      "device_config delete game_overlay " + pkg + "; cmd game mode standard " + pkg + "; am force-stop " + pkg
-                  }
-                  Thread {
-                      val out = try { sh(cmd) } catch (e: Throwable) { "Erro: " + e }
-                      runOnUiThread {
-                          log.text = if (out.isEmpty()) "Comando enviado." else out
-                          packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) }
+              private fun launch(pkg: String) {
+                  runOnUiThread { packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) } }
+              }
+
+              inner class Bridge {
+                  @JavascriptInterface
+                  fun games(): String {
+                      val pm = packageManager
+                      val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                      val all = pm.queryIntentActivities(i, 0)
+                          .map { Pair(it.loadLabel(pm).toString(), it.activityInfo.packageName) }
+                          .filter { it.second != packageName }
+                          .distinctBy { it.second }
+                      val g = all.filter {
+                          try { pm.getApplicationInfo(it.second, 0).category == ApplicationInfo.CATEGORY_GAME } catch (e: Exception) { false }
                       }
-                  }.start()
+                      val arr = JSONArray()
+                      for (p in (if (g.isEmpty()) all else g).sortedBy { it.first.lowercase() }) {
+                          arr.put(JSONObject().put("n", p.first).put("p", p.second))
+                      }
+                      return arr.toString()
+                  }
+
+                  @JavascriptInterface
+                  fun apply(pkg: String, fps: Int, scale: Int): String {
+                      ready()?.let { return it }
+                      val f = String.format(java.util.Locale.US, "%.2f", scale / 100.0)
+                      val one = "fps=" + fps + ",downscaleFactor=" + f
+                      val cmd = "device_config put game_overlay " + pkg + " mode=2," + one + ":mode=3," + one +
+                          "; cmd game mode performance " + pkg + "; am force-stop " + pkg
+                      val out = try { sh(cmd) } catch (e: Throwable) { "Erro: " + e }
+                      launch(pkg)
+                      return out
+                  }
+
+                  @JavascriptInterface
+                  fun reset(pkg: String): String {
+                      ready()?.let { return it }
+                      val cmd = "device_config delete game_overlay " + pkg + "; cmd game mode standard " + pkg + "; am force-stop " + pkg
+                      val out = try { sh(cmd) } catch (e: Throwable) { "Erro: " + e }
+                      launch(pkg)
+                      return out
+                  }
               }
           }
           EOF
@@ -227,3 +224,4 @@ jobs:
           tag_name: apk-latest
           name: Textura APK
           files: nativo/app/build/outputs/apk/debug/app-debug.apk
+          
